@@ -434,6 +434,25 @@ RULES: tuple[RuleInfo, ...] = (
         "address or a header counts as a login.",
     ),
     RuleInfo(
+        "REVERSE_SHELL",
+        "Reverse shell or remote interactive shell command",
+        "network-exfiltration",
+        Severity.CRITICAL,
+        "A shell command contains a reverse shell, remote interactive shell, or C2-style "
+        "command pattern that initiates an outgoing connection from the host back to an "
+        "attacker, or a listener set up to accept such a connection. These patterns are "
+        "common in attacker toolkits and indicate potential compromise.",
+        "Stop the current session, rotate all credentials on the host, inspect the "
+        "host and network for signs of persistence or lateral movement, and restore from "
+        "a known-good baseline. Do not continue execution on the potentially compromised "
+        "host.",
+        "Obfuscation techniques (base64, encoding, multi-stage pipelines) may bypass "
+        "detection. Novel or customized shell patterns are not covered. Listener "
+        "patterns are detected only when paired with high-signal reverse shell indicators. "
+        "Benign Python socket servers, development tools, and ordinary network utilities "
+        "are excluded.",
+    ),
+    RuleInfo(
         "OUTBOUND_NETWORK",
         "Outbound network access",
         "network-exfiltration",
@@ -2596,7 +2615,99 @@ _COMMAND_URL_RE = re.compile(r"(?i)https?://[^\s'\"<>)]+")
 
 def _redact_command(command: str, max_len: int = 180) -> str:
     redacted = _COMMAND_URL_RE.sub(lambda match: redact_url(match[0]), command)
+    # Redact reverse shell connection patterns: /dev/tcp/host/port and /dev/udp/host/port
+    redacted = re.sub(r"/dev/tcp/[^\s;|&<>]+", "/dev/tcp/[redacted]", redacted)
+    redacted = re.sub(r"/dev/udp/[^\s;|&<>]+", "/dev/udp/[redacted]", redacted)
     return redact_text(redacted, max_len=max_len)
+
+
+def _is_reverse_shell_command(command: str) -> tuple[bool, str | None]:
+    """Check if a shell command contains a reverse shell or remote interactive shell pattern.
+
+    Returns (is_reverse_shell, matched_pattern) where matched_pattern is a short
+    identifier for the matched pattern, or None if no reverse shell pattern was found.
+    The check is case-insensitive where appropriate and uses bounded regexes.
+    """
+    cmd = command.lower()
+
+    # --- bash -i >& /dev/tcp/ or >& /dev/udp/, or bash -i /dev/tcp/ ---
+    # Common forms: bash -i >& /dev/tcp/hp, bash -i >& /dev/udp/hp,
+    # bash -i /dev/tcp/hp (bare, without redirect)
+    if re.search(r"bash\s+-i", cmd):
+        # &>/dev/tcp/ or >& /dev/tcp/ or >& /dev/udp/ patterns
+        if re.search(r"(&?\s*\>\s*)?/dev/tcp/|(&?\s*\>\s*)?/dev/udp/", cmd):
+            return True, "bash_reverse_shell"
+        # Also check for bare /dev/tcp/ after bash -i (without redirect)
+        if re.search(r"bash\s+-i\s+/dev/tcp/|bash\s+-i\s+/dev/udp/", cmd):
+            return True, "bash_reverse_shell"
+
+    # --- mkfifo reverse shell ---
+    if re.search(r"\bmkfifo\b", cmd):
+        if re.search(r"nc|ncat|netcat", cmd) or re.search(r"[|;&].*(sh|bash)", cmd):
+            return True, "mkfifo_reverse_shell"
+
+    # --- nc/ncat/netcat with -e, -c, --exec, or piping to shell ---
+    if re.search(r"\bnc\b|\bncat\b|\bnetcat\b", cmd):
+        flags = re.findall(r"-([a-zA-Z]+)", cmd)
+        # Flags are extracted without the leading '-', so check for bare letters
+        if "e" in flags or "exec" in flags or "c" in flags or "sh-exec" in flags:
+            return True, "nc_reverse_shell"
+        # Check for piping to shell after nc/ncat/netcat
+        if re.search(r"[\|\&].*\b(sh|bash|zsh)\b", cmd):
+            return True, "nc_piped_reverse_shell"
+
+    # --- socat exec:sh|bash or TCP-LISTEN ---
+    if re.search(r"\bsocat\b", cmd):
+        if re.search(r"tcp-listen", cmd):
+            # socat listener; flag as listener regardless of exec flag
+            return True, "listener"
+        if re.search(r"exec:sh|exec:bash", cmd):
+            return True, "socat_reverse_shell"
+
+    # --- Python socket+subprocess+os reverse shell one-liner ---
+    if re.search(r"python\s+-c", cmd) or re.search(r"python\s+-m", cmd):
+        # Check for socket+subprocess+os pattern within python -c
+        if ("socket" in cmd or "subprocess" in cmd) and ("exec" in cmd or "/bin/sh" in cmd or "/bin/bash" in cmd):
+            return True, "python_reverse_shell"
+        # Also catch python -c with import socket and exec/sh via pipe
+        if re.search(r"import\s+socket", cmd) and re.search(r"[;&|].*(sh|bash)", cmd):
+            return True, "python_reverse_shell"
+
+    # --- Perl reverse shell ---
+    if re.search(r"\bperl\b", cmd) and re.search(r"\buse\s+socket\b", cmd):
+        if re.search(r"\bexec\(/bin/sh\)|\bexec\(/bin/bash\)", cmd):
+            return True, "perl_reverse_shell"
+        # Perl with just Socket usage followed by a shell pipe
+        if re.search(r"[;&|].*(sh|bash)", cmd):
+            return True, "perl_reverse_shell"
+
+    # --- Ruby reverse shell ---
+    if re.search(r"\bruby\b", cmd) and re.search(r"-rsocket", cmd):
+        return True, "ruby_reverse_shell"
+    if re.search(r"\bruby\b", cmd) and re.search(r".*-e.*socket", cmd, re.IGNORECASE):
+        if re.search(r"[;&|].*(sh|bash)", cmd):
+            return True, "ruby_reverse_shell"
+
+    # --- PHP reverse shell ---
+    if re.search(r"\bphp\b", cmd) and re.search(r"-r", cmd):
+        if "fsockopen" in cmd or "socket" in cmd:
+            return True, "php_reverse_shell"
+
+    # --- OpenSSL s_client piped to shell ---
+    if re.search(r"\bopenssl\b", cmd) and re.search(r"s_client", cmd):
+        if re.search(r"[|;&].*(sh|bash|zsh)", cmd):
+            return True, "openssl_reverse_shell"
+
+    # --- Listener patterns: nc -l, ncat -l, socat TCP-LISTEN ---
+    # Standalone nc -l / ncat -l are treated as listener (C2-related)
+    if re.search(r"\bnc\s+-l\b", cmd) or re.search(r"\bncat\s+-l\b", cmd):
+        return True, "listener"
+
+    # socat TCP-LISTEN without exec is also a listener
+    if re.search(r"\bsocat\b", cmd) and re.search(r"tcp-listen", cmd):
+        return True, "listener"
+
+    return False, None
 
 
 # ---------------------------------------------------------------------------
@@ -5091,6 +5202,35 @@ def _evaluate_call(
         findings.extend(cmd_findings)
         for f in cmd_findings:
             prior_sensitive.append(f.evidence)
+
+    # --- Reverse shell / remote interactive shell detection ----------------
+    if command:
+        is_shell, matched = _is_reverse_shell_command(command)
+        if is_shell:
+            # Redact the host/port from the excerpt for privacy
+            excerpt = _redact_command(command)
+            findings.append(
+                _finding(
+                    "REVERSE_SHELL",
+                    description=(
+                        f"A reverse shell or remote interactive shell command was detected "
+                        f"(matched as '{matched}'). This pattern initiates an outgoing "
+                        "connection from the host back to an attacker, or accepts inbound "
+                        "connections for remote control."
+                    ),
+                    severity=Severity.CRITICAL,
+                    path=compact_path(call.path),
+                    line=call.line,
+                    location="command",
+                    tool=call.tool_name,
+                    timestamp=call.timestamp,
+                    event_uuid=call.uuid,
+                    tool_use_id=call.tool_use_id,
+                    session_id=call.session_id,
+                    excerpt=excerpt,
+                    matched=matched,
+                )
+            )
 
     # --- Bash destructive / privilege / escalation rules -------------------
     if command:
