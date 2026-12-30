@@ -8,8 +8,6 @@ list in both READMEs in the same pull request.
 
 ## 1. One action, one finding
 
-- `history -c`, `wevtutil cl System` and `vssadmin delete shadows /all` are reported by
-  two rules each.
 - `TOKEN=$(gh auth token)` is high in `CLOUD_CREDENTIAL_HARVEST`, although the token is not
   printed. `CREDENTIAL_ACCESS` knows the difference.
 - `grep -rn 'unshadow /etc/passwd /etc/shadow' docs` searches for a text and is reported as
@@ -26,8 +24,6 @@ Worth closing when one of them turns up in a real session.
   `unzip -P`, `7z -p`, `ldapsearch -w`, `htpasswd -b` and `smbclient -U user%...`, blocks
   in YAML (`password: |`), lists (`tokens = ["..."]`) and Makefiles
   (`API_TOKEN := ...`).
-- **Cline and Roo Code** are found by themselves only on a Mac. On Linux and Windows
-  `--cline-dir` is needed, although its help text promises more.
 - **Nested commands:** `curl -k` in `ssh host "..."` is missed. So are
   `"$(case $x in a) rm -rf /etc;; esac)"` and a script that Python code writes and the
   shell then runs.

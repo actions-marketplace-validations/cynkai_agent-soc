@@ -31,6 +31,11 @@ safe.
   [guide](https://github.com/cynkai/agent-soc/blob/main/docs/hooks.md) has the settings,
   and a test runs its example.
 
+### Fixed
+
+- Cline and Roo Code sessions are found in their default VS Code folders on Linux and
+  Windows, not only on macOS.
+
 ## 0.5.1 - 2026-12-31
 
 Secret detection knows the keys of over 70 services instead of seven. Until now, many
