@@ -6,18 +6,7 @@ all of it is for. The examples were checked on 2026-12-31 with version 0.5.1.
 Take the first item that nobody works on. When it is done, take it off this page and off the
 list in both READMEs in the same pull request.
 
-## 1. Keys in messages
-
-**Today:** only tool calls and their results are read. A key that the user pasted into the
-chat, or that another tool carried over from an older chat, is neither reported nor counted.
-
-**Done when:** known key formats in messages of the user and of the agent are reported by a
-rule of their own. The message itself is never printed. Messages that only talk about keys
-bring no finding.
-
-**Careful:** start with the known formats. Prose is full of words such as `password:`.
-
-## 2. More agents that can be stopped
+## 1. More agents that can be stopped
 
 **Today:** `agent-soc hook` understands Claude Code only.
 
@@ -25,7 +14,7 @@ bring no finding.
 that it offers such a hook. The example in `docs/hooks.md` is run by a test, like the one for
 Claude Code.
 
-## 3. One action, one finding
+## 2. One action, one finding
 
 - `history -c`, `wevtutil cl System` and `vssadmin delete shadows /all` are reported by
   two rules each.

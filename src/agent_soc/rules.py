@@ -49,7 +49,7 @@ from .deletions import (
     trees_removed_by_code
 )
 from .key_formats import REVOCATION_URLS, service_label
-from .models import Evidence, Finding, Session, Severity, ToolCall, agent_label
+from .models import Evidence, Finding, Message, Session, Severity, ToolCall, agent_label
 from .policy import Policy
 from .protections import (
     HOOK_VARIABLES,
@@ -178,6 +178,18 @@ RULES: tuple[RuleInfo, ...] = (
         "variables rather than inline command text.",
         "Regex-based; shell expansion, command substitution, and values read from "
         "files are not resolved.",
+    ),
+    RuleInfo(
+        "SECRET_IN_MESSAGE",
+        "Credential-like value in a message",
+        "secret-exposure",
+        Severity.HIGH,
+        "A user or agent message contained a value matching a known credential format.",
+        "Rotate the exposed credential if it is real, remove it from logs/artifacts, "
+        "and keep secrets out of files the agent reads.",
+        "Regex-based: catches known token prefixes in message text; "
+        "misses novel formats, partial values, and encoded secrets. Samples are skipped, "
+        "and the message itself is never printed in the finding.",
     ),
     RuleInfo(
         "CREDENTIAL_ACCESS",
@@ -7833,10 +7845,57 @@ def _known_key_remediation(name: str, rule_for: str, url: str) -> str:
             f"Revoke or rotate the {service} key at {url} if it is real and pass "
             "secrets via scoped environment variables rather than inline command text."
         )
+    if rule_for == "SECRET_IN_MESSAGE":
+        return (
+            f"Revoke or rotate the {service} key at {url} if it is real and "
+            "remove it from the conversation; keep secrets in a secret manager, "
+            "not in chat messages."
+        )
     return (
         f"Revoke or rotate the {service} key at {url} if it is real, remove it from "
         "logs/artifacts, and keep secrets out of files the agent reads."
     )
+
+
+def _message_findings(message: Message, session: Session) -> list[Finding]:
+    """Report known key formats that a user or agent message contains.
+
+    The message itself is never printed: the finding shows the transcript
+    position and the name of the matched key format, not the message text or
+    the secret value.
+    """
+    findings: list[Finding] = []
+    agent = agent_label(session.source)
+    role = "user" if message.role == "user" else "agent"
+    article = "a" if message.role == "user" else "an"
+    for match in find_secrets(message.text):
+        url = REVOCATION_URLS.get(match.name)
+        description = (
+            f"Credential-like value ({match.name}) appeared in {article} {role} message."
+        )
+        remediation = None
+        if url:
+            context = f"{article} {role} message seen by {agent}"
+            description = _known_key_description(match.name, context, message.timestamp, url)
+            remediation = _known_key_remediation(match.name, "SECRET_IN_MESSAGE", url)
+        findings.append(
+            _finding(
+                "SECRET_IN_MESSAGE",
+                description=description,
+                severity=match.severity,
+                confidence="high" if match.name != GENERIC_CREDENTIAL_NAME else "low",
+                remediation=remediation,
+                source=session.source,
+                path=compact_path(message.path),
+                line=message.line,
+                location="message",
+                session_id=session.session_id,
+                timestamp=message.timestamp,
+                excerpt="",
+                matched=match.name,
+            )
+        )
+    return findings
 
 
 def _scan_text_for_secrets(
@@ -9334,6 +9393,8 @@ def run_rules(sessions: Iterable[Session], policy: Policy) -> list[Finding]:
                 copies.append((call.session_id, found))
             else:
                 findings.extend(found)
+        for message in session.messages:
+            findings.extend(_message_findings(message, session))
     # Inherited history always counts as context for later calls, but is
     # reported from the original session when this scan fully read it.
     for session_id, found in copies:
