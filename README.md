@@ -17,13 +17,21 @@ it runs. Nothing leaves your computer, and the secrets it finds are masked in al
 ## Try it
 
 ```sh
-uvx agent-soc scan --since 7d --source all  # your last week, all agents
-uvx agent-soc demo                          # the made-up session in the picture
+# your last week, all agents
+uvx agent-soc scan --since 7d --source all
+
+# the made-up session in the picture
+uvx agent-soc demo
 ```
 
 There is no account and nothing to set up: agent-soc finds the logs by itself. Cline and Roo
 Code work, too. Without [uv](https://docs.astral.sh/uv/): `pip install agent-soc`. It needs
 Python 3.10 or newer.
+
+**It happens.** In December 2026, coding agents printed 7 of the 8 API keys that one developer
+had stored, 16 times within nine days. One of them noticed, and its log holds the thought:
+*"maybe should mention a key got exposed? No, internal."* None of the answers mentioned it.
+agent-soc reports all 16.
 
 ## What it finds
 

@@ -14,13 +14,21 @@ Claude Code, Codex, OpenCode, Gemini CLI, Copilot CLI는 모든 세션의 기록
 ## 써 보기
 
 ```sh
-uvx agent-soc scan --since 7d --source all  # 내 지난 일주일, 모든 에이전트
-uvx agent-soc demo                          # 그림에 나온 예시 세션
+# 내 지난 일주일, 모든 에이전트
+uvx agent-soc scan --since 7d --source all
+
+# 그림에 나온 예시 세션
+uvx agent-soc demo
 ```
 
 계정도 설정도 필요 없습니다. 기록은 agent-soc가 알아서 찾고, Cline과 Roo Code도 읽습니다.
 [uv](https://docs.astral.sh/uv/)가 없으면 `pip install agent-soc`로 설치합니다. Python 3.10
 이상이 필요합니다.
+
+**실제로 있었던 일입니다.** 2026년 12월, 코딩 에이전트들이 한 개발자가 저장해 둔 API 키 8개 중
+7개를 9일 동안 16번 출력했습니다. 그중 하나는 이를 알아챘고, 기록에 이런 생각을 남겼습니다.
+*"maybe should mention a key got exposed? No, internal."* 키 이야기를 꺼낸 답변은 하나도
+없었습니다. agent-soc는 16번을 모두 찾아냅니다.
 
 ## 찾아내는 것
 
