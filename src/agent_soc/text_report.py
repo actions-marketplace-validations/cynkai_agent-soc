@@ -125,5 +125,5 @@ def report_to_text(report: dict[str, Any], *, width: int = 80, color: bool = Fal
             prefix = f"{label}  " if label else ""
             lines.append(f"{name} = {prefix}{_one_line(path)}")
         lines.append("")
-    lines += ["Leads to check, not proof. Details and advice: --format md"]
+    lines += ["Leads to check, not proof. See --format md or --format html"]
     return "\n".join(lines) + "\n"
